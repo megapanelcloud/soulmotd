@@ -25,7 +25,8 @@ fn foreign(value: &str) -> String {
             '§' => {
                 chars.next();
             }
-            '<' => out.push_str("\\<"),
+            // A backslash of the value must not undo the one before `<`.
+            '<' | '\\' => out.extend(['\\', c]),
             c => out.push(c),
         }
     }
@@ -83,5 +84,19 @@ mod tests {
             "50% off, \\<click:run_command:/x>Wolves and %who_knows%"
         );
         assert_eq!(placeholders("100%", |_| Some("x".to_owned())), "100%");
+    }
+
+    #[test]
+    fn a_backslash_of_others_lets_no_tag_through() {
+        for value in ["\\<red>x", "x\\", "\\\\<red>x", "a\\b<red>"] {
+            let line = placeholders("%a_b%<gold>y", |_| Some(value.to_owned()));
+            let text = soulshale_plugin::Text::mini(&line);
+            let json = serde_json::from_str(text.as_str()).unwrap();
+            assert_eq!(
+                crate::logic::legacy::plain(&json),
+                format!("{value}y"),
+                "{line}"
+            );
+        }
     }
 }

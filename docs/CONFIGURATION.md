@@ -15,7 +15,7 @@ Hidden players are left out then as well.
 | `rotate-seconds` | 1 to 86400 | `30` | With `"rotate"`: how long each message stays |
 | `motd-enabled` | `true`, `false` | `true` | `false` leaves the text to the server |
 | `icon-enabled` | `true`, `false` | `true` | `false` leaves the icon to the server |
-| `keep-awake` | `true`, `false` | `true` | Keeps an empty server from falling asleep (`performance.sleep`); it still pauses |
+| `keep-awake` | `true`, `false` | `true` | Keeps an empty server from falling asleep (`performance.sleep`); it still pauses, but keeps its memory and a little CPU. `false` lets it sleep; it then shows `motd` of `server.properties` and `server-icon.png` |
 
 ## `[[motd]]`
 
@@ -73,6 +73,8 @@ Some server lists and hosting rules do not allow a made-up player count. Check b
 `plugins/soulmotd/icons/*.png`, 64x64 pixels, up to 100 files of at most 1 MiB. They are read at
 the start and with `/soulmotd reload`, never while a ping is answered. A file that cannot be read
 is named in the log; if an icon of that name was there before, it stays until the server stops.
+A message whose `icon` has no usable file is named at the start and by `/soulmotd reload`, and
+shows the server's icon.
 
 ## Stored data
 

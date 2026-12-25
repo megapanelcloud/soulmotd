@@ -14,7 +14,7 @@ use super::settings::{Hover, IconChoice, Order, Settings};
 /// The data URLs of the icons folder by file name without `.png`.
 pub type Icons = BTreeMap<String, Arc<str>>;
 
-/// The most characters a status answer may have; a longer one is not sent at all.
+/// The most UTF-16 units a status answer may have; a longer one is not sent at all.
 const STATUS_LIMIT: usize = 32_767;
 /// What the server writes around our texts: the version, the numbers, the keys.
 const STATUS_FRAME: usize = 500;
@@ -102,6 +102,27 @@ fn icons_of(choice: &IconChoice, icons: &Icons) -> Vec<Arc<str>> {
     }
 }
 
+/// The length of a text as the protocol counts it.
+fn units(text: &str) -> usize {
+    text.encode_utf16().count()
+}
+
+/// The messages that name an icon there is no usable file for.
+pub fn missing_icons(settings: &Settings, icons: &Icons) -> Vec<String> {
+    if !settings.icon_enabled || !settings.motd_enabled {
+        return Vec::new();
+    }
+    let motds = (1..).zip(&settings.motds);
+    motds
+        .filter_map(|(number, motd)| match &motd.icon {
+            IconChoice::Named(name) if !icons.contains_key(name) => Some(format!(
+                "message {number}: there is no usable icons/{name}.png, so the server's icon is shown"
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
 impl Page {
     /// The page for these numbers, and what had to be left out to keep the answer sendable.
     pub fn render(
@@ -118,7 +139,7 @@ impl Page {
         let taken = STATUS_FRAME
             + match &sample {
                 Sample::Server => SERVER_SAMPLE,
-                Sample::Fixed(json) => json.chars().count(),
+                Sample::Fixed(json) => units(json),
             };
         let mut problems = Vec::new();
         let mut cards: Vec<Card> = if settings.motd_enabled {
@@ -128,7 +149,7 @@ impl Page {
                     let mut text = Some(motd(lines, counts));
                     if text
                         .as_ref()
-                        .is_some_and(|t| taken + t.chars().count() > STATUS_LIMIT)
+                        .is_some_and(|t| taken + units(t) > STATUS_LIMIT)
                     {
                         text = None;
                         problems.push(format!(
@@ -150,7 +171,7 @@ impl Page {
                 card.icons.clear();
                 continue;
             }
-            let text = card.motd.as_ref().map_or(0, |t| t.chars().count());
+            let text = card.motd.as_ref().map_or(0, |t| units(t));
             let before = card.icons.len();
             card.icons
                 .retain(|icon| taken + text + icon.len() <= STATUS_LIMIT);
@@ -298,6 +319,27 @@ mod tests {
         assert!(page.cards[1].icons.is_empty());
         assert!(page.cards[1].motd.is_some());
         assert_eq!(problems.len(), 1);
+    }
+
+    #[test]
+    fn emojis_count_as_the_protocol_counts_them() {
+        let mut long = settings();
+        long.motds[0].line1 = "\u{1f525}".repeat(16_300);
+        let (page, problems) = render(&long);
+        assert!(page.cards[0].motd.is_none());
+        assert_eq!(problems.len(), 1);
+    }
+
+    #[test]
+    fn a_wrong_icon_name_is_told() {
+        let mut wrong = settings();
+        assert!(missing_icons(&wrong, &icons()).is_empty());
+        wrong.motds[1].icon = IconChoice::Named("typo".to_owned());
+        let problems = missing_icons(&wrong, &icons());
+        assert_eq!(problems.len(), 1);
+        assert!(problems[0].starts_with("message 2: there is no usable icons/typo.png"));
+        wrong.icon_enabled = false;
+        assert!(missing_icons(&wrong, &icons()).is_empty());
     }
 
     #[test]

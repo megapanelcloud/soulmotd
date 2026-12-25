@@ -23,7 +23,8 @@ plugin, ported from [MiniMOTD](https://github.com/jpenilla/MiniMOTD) by Jason Pe
 - **Player count**: the real one, a few more, a fixed number, a minimum, a percentage, or `???`.
   **Limit**: the server's, a fixed number, or "a few more than are online".
 - **Hover text**: the players online, your own lines, or nothing.
-- **Vanish stays vanish**: players another plugin hides are neither counted nor named.
+- **Respects vanish**: players another plugin hides are left out of the number and the names
+  (the limits are under [Good to know](#good-to-know)).
 - **Safe to edit**: `/soulmotd reload` applies your changes. A mistake in the file is explained
   with its line, and the settings from before stay.
 - **Built for many pings**: every answer is prepared ahead. A ping reads nothing from disk and
@@ -83,9 +84,20 @@ no player behind a ping, so only placeholders that need none have a value.
   seconds. Players who turned off "Allow Server Listings" appear as "Anonymous Player", and
   `hide-online-players=true` in `server.properties` leaves the names out.
 - **Hidden players**: somebody hidden from any player is left out, because the list is public.
-  The list is refreshed twice a second, so a change shows within about a second.
+  The list is refreshed twice a second, so somebody who hides is gone within about a second.
+  Three cases to know:
+  - The server only tells who is hidden *from whom*. Somebody who joins an empty server while
+    hidden is listed until another player is online, unless the vanish plugin hides players by
+    default.
+  - While the server stops, and for a moment while the plugin is reloaded, the server answers
+    by itself and names everybody.
+  - Somebody who becomes visible again after the last player who could not see them has left
+    stays out of the list until the next player joins.
 - **Sleeping servers**: with `keep-awake = true` (the default) an empty server pauses but does
-  not fall asleep, so your entry stays. A sleeping server shows its own text.
+  not fall asleep, so your entry stays. The price: it keeps its memory and a little CPU. An
+  empty test world took 120 MiB and 0.4 % of a core awake, 9 MiB and 0 % asleep. With `false` the
+  server may sleep and then shows its own entry: `motd` in `server.properties` and
+  `server-icon.png`.
 - SoulMOTD changes the Java server list only. The list of Bedrock clients and the Query
   protocol (`enable-query`, which lists every player) are the server's.
 - The hover lines of `mode = "lines"` can only use the 16 classic colours.

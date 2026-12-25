@@ -87,7 +87,10 @@ impl Default for PlayersFile {
 
 /// `max = 100` as well as `max = "100"`.
 #[derive(Deserialize)]
-#[serde(untagged)]
+#[serde(
+    untagged,
+    expecting = "expected a whole number or a text such as \"25%\""
+)]
 enum Number {
     Plain(i64),
     Text(String),
@@ -263,6 +266,11 @@ mod tests {
         assert!(wrong(&format!("config-version = 2\n{motd}")).contains("config-version is 2"));
         assert!(wrong(&format!("order = \"abc\"\n{motd}")).contains("neither"));
         assert!(wrong(&format!("{motd}[players]\nmax = \"many\"")).contains("[players] max"));
+        let number = wrong(&format!("{motd}[players]\nonline = 2.5"));
+        assert!(
+            number.contains("expected a whole number or a text"),
+            "{number}"
+        );
         assert!(wrong(&format!("{motd}[hover]\nmode = \"x\"")).contains("[hover] mode"));
         assert!(wrong(&format!("{motd}icon = \"../x\"")).contains("motd 1: icon"));
         assert!(wrong("[[motd]]\nline2 = \"§ahi\"").contains("motd 1: line2 has § codes"));

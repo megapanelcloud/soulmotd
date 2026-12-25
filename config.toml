@@ -12,7 +12,8 @@ motd-enabled = true
 # false leaves the icon to the server (server-icon.png).
 icon-enabled = true
 # true keeps an empty server from falling asleep (performance.sleep), so that the server list
-# stays yours. The server still pauses. false lets it sleep and show its own text meanwhile.
+# stays yours. The server still pauses, but keeps its memory and a little CPU. false lets it
+# sleep; meanwhile it shows motd of server.properties and server-icon.png.
 keep-awake = true
 
 [players]

@@ -10,7 +10,7 @@ use std::time::Instant;
 use soulshale_plugin::{ErrorCode, Player, Result, Uuid, raw, server, services, warn};
 
 use crate::logic::markup;
-use crate::logic::page::{Icons, Page, Texts};
+use crate::logic::page::{self, Icons, Page, Texts};
 use crate::logic::settings::Settings;
 use crate::logic::vanish::Vanish;
 use crate::storage;
@@ -111,6 +111,7 @@ impl Core {
         };
         let (icons, more) = storage::icons(&dir, &Icons::new());
         problems.extend(more);
+        problems.extend(page::missing_icons(&settings, &icons));
         let core = Core {
             dir,
             loaded: RwLock::new(Arc::new(Loaded { settings, icons })),
@@ -155,7 +156,8 @@ impl Core {
     /// otherwise what is wrong with single icons comes back.
     pub fn reload(&self) -> std::result::Result<Vec<String>, String> {
         let settings = storage::settings(&self.dir)?;
-        let (icons, problems) = storage::icons(&self.dir, &self.loaded().icons);
+        let (icons, mut problems) = storage::icons(&self.dir, &self.loaded().icons);
+        problems.extend(page::missing_icons(&settings, &icons));
         let mut loaded = self.loaded.write().unwrap_or_else(PoisonError::into_inner);
         *loaded = Arc::new(Loaded { settings, icons });
         drop(loaded);
