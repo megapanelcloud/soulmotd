@@ -1,5 +1,6 @@
-//! What the parts share. A ping only reads the page published last; the looks at the server
-//! and at other plugins happen ahead of it, in [`Core::update`].
+//! What the parts share. A ping only reads the page published last. Two tasks prepare it:
+//! [`Core::watch`] looks who is there on the tick, [`Core::fill`] asks other plugins for their
+//! placeholders in the background, so a slow one never delays the hiding of a player.
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -22,14 +23,20 @@ pub struct Loaded {
     pub icons: Icons,
 }
 
-/// What a page is made of.
-#[derive(Clone)]
-struct Inputs {
+/// The lines of a config as other plugins filled them in last.
+struct Filled {
     loaded: Arc<Loaded>,
     texts: Texts,
+}
+
+/// What the next page is made of.
+#[derive(Default)]
+struct State {
+    vanish: Vanish,
+    /// The players who may be named.
     visible: HashSet<u128>,
-    server_max: u32,
-    roll: u64,
+    server_max: Option<u32>,
+    filled: Option<Filled>,
 }
 
 /// What pings are answered with just now.
@@ -38,14 +45,14 @@ pub struct Published {
     pub page: Page,
     /// The players who may be named.
     pub visible: HashSet<u128>,
-    inputs: Inputs,
+    texts: Texts,
 }
 
 pub struct Core {
     dir: PathBuf,
     loaded: RwLock<Arc<Loaded>>,
     /// Held while a page is published, never across a call to the server.
-    vanish: Mutex<Vanish>,
+    state: Mutex<State>,
     published: RwLock<Option<Arc<Published>>>,
     /// Problems logged already.
     warned: Mutex<HashSet<String>>,
@@ -115,7 +122,7 @@ impl Core {
         let core = Core {
             dir,
             loaded: RwLock::new(Arc::new(Loaded { settings, icons })),
-            vanish: Mutex::new(Vanish::default()),
+            state: Mutex::default(),
             published: RwLock::new(None),
             warned: Mutex::new(HashSet::new()),
             rolls: AtomicU64::new(0),
@@ -163,7 +170,7 @@ impl Core {
         drop(loaded);
         lock(&self.warned).clear();
         self.stay_awake();
-        self.update();
+        self.fill();
         Ok(problems)
     }
 
@@ -180,18 +187,32 @@ impl Core {
         }
     }
 
-    /// Makes the next page and returns what is wrong with it, to be logged without a lock.
-    fn publish(&self, inputs: Inputs) -> Vec<String> {
-        let settings = &inputs.loaded.settings;
+    /// Publishes a new page if anything on it has changed, and returns what is wrong with it,
+    /// to be logged without a lock.
+    fn publish(&self, state: &State) -> Vec<String> {
+        let Some(Filled { loaded, texts }) = &state.filled else {
+            return Vec::new();
+        };
+        let settings = &loaded.settings;
+        let server_max = state.server_max.unwrap_or(20);
         let counts = settings
             .counts
-            .counts(inputs.visible.len(), inputs.server_max, inputs.roll);
-        let (page, problems) = Page::render(settings, &inputs.loaded.icons, &inputs.texts, counts);
+            .counts(state.visible.len(), server_max, self.roll());
+        let unchanged = self.published().is_some_and(|last| {
+            Arc::ptr_eq(&last.loaded, loaded)
+                && last.page.counts == counts
+                && last.visible == state.visible
+                && last.texts == *texts
+        });
+        if unchanged {
+            return Vec::new();
+        }
+        let (page, problems) = Page::render(settings, &loaded.icons, texts, counts);
         let published = Arc::new(Published {
-            loaded: Arc::clone(&inputs.loaded),
+            loaded: Arc::clone(loaded),
             page,
-            visible: inputs.visible.clone(),
-            inputs,
+            visible: state.visible.clone(),
+            texts: texts.clone(),
         });
         let mut slot = self
             .published
@@ -201,18 +222,19 @@ impl Core {
         problems
     }
 
-    /// Looks who is there and may be seen, and publishes a new page.
-    pub fn update(&self) {
+    fn log_problems(&self, problems: Vec<String>) {
+        for problem in problems {
+            self.warn_once(problem);
+        }
+    }
+
+    /// Looks who is there and may be seen.
+    pub fn watch(&self) {
         if self.stopping.load(Ordering::Acquire) {
             return;
         }
-        let loaded = self.loaded();
-        let texts = Texts::of(&loaded.settings, resolve);
-        let last = self.published();
-        let server_max = server::stats().map_or_else(
-            |_| last.map_or(20, |p| p.inputs.server_max),
-            |stats| stats.max_players,
-        );
+        let ignore = self.loaded().settings.ignore_player_hiders;
+        let server_max = server::stats().ok().map(|stats| stats.max_players);
         // Nobody is shown while it cannot be told who is hidden.
         let seen = look().unwrap_or_else(|e| {
             self.warn_once(format!(
@@ -220,32 +242,141 @@ impl Core {
             ));
             Default::default()
         });
-        let mut vanish = lock(&self.vanish);
-        let ignore = loaded.settings.ignore_player_hiders;
-        let visible = vanish.update(&seen.hidden_from, &seen.by_default, ignore);
-        let problems = self.publish(Inputs {
-            loaded,
-            texts,
-            visible,
-            server_max,
-            roll: self.roll(),
-        });
-        drop(vanish);
-        for problem in problems {
-            self.warn_once(problem);
+        let problems = self.see(&seen, server_max, ignore);
+        self.log_problems(problems);
+    }
+
+    fn see(&self, seen: &Sight, server_max: Option<u32>, ignore: bool) -> Vec<String> {
+        let mut state = lock(&self.state);
+        state.visible = state
+            .vanish
+            .update(&seen.hidden_from, &seen.by_default, ignore);
+        state.server_max = server_max.or(state.server_max);
+        self.publish(&state)
+    }
+
+    /// Fills in the placeholders of other plugins. This takes as long as they take.
+    pub fn fill(&self) {
+        if self.stopping.load(Ordering::Acquire) {
+            return;
         }
+        let loaded = self.loaded();
+        // A stop does not wait for one placeholder after the other.
+        let texts = Texts::of(&loaded.settings, |line| {
+            if self.stopping.load(Ordering::Acquire) {
+                line.to_owned()
+            } else {
+                resolve(line)
+            }
+        });
+        if self.stopping.load(Ordering::Acquire) {
+            return;
+        }
+        let problems = self.filled(loaded, texts);
+        self.log_problems(problems);
+    }
+
+    fn filled(&self, loaded: Arc<Loaded>, texts: Texts) -> Vec<String> {
+        let mut state = lock(&self.state);
+        // A reload in between: these are the lines of the old config.
+        if !Arc::ptr_eq(&loaded, &self.loaded()) {
+            return Vec::new();
+        }
+        state.filled = Some(Filled { loaded, texts });
+        self.publish(&state)
     }
 
     /// A player leaves: out of the page at once, also when the server falls asleep next.
     pub fn forget(&self, player: u128) {
-        let mut vanish = lock(&self.vanish);
-        vanish.left(player);
-        if let Some(last) = self.published() {
-            let mut inputs = last.inputs.clone();
-            if inputs.visible.remove(&player) {
-                // The same texts as before: any problem has been logged already.
-                self.publish(inputs);
-            }
+        let mut state = lock(&self.state);
+        state.vanish.left(player);
+        let problems = if state.visible.remove(&player) {
+            self.publish(&state)
+        } else {
+            Vec::new()
+        };
+        drop(state);
+        self.log_problems(problems);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ALEX: u128 = 1;
+    const BEA: u128 = 2;
+
+    fn core() -> Core {
+        let dir =
+            std::env::temp_dir().join(format!("soulmotd-core-{:?}", std::thread::current().id()));
+        let (core, _) = Core::open(dir.clone());
+        let _ = std::fs::remove_dir_all(dir);
+        core
+    }
+
+    fn online(players: &[(u128, &[u128])]) -> Sight {
+        let set = |hidden: &[u128]| hidden.iter().copied().collect();
+        Sight {
+            hidden_from: players.iter().map(|&(p, h)| (p, set(h))).collect(),
+            by_default: HashSet::new(),
         }
+    }
+
+    fn fill(core: &Core, line: &str) {
+        let texts = Texts {
+            motds: vec![(line.to_owned(), String::new()); 2],
+            hover: Vec::new(),
+        };
+        core.filled(core.loaded(), texts);
+    }
+
+    fn page(core: &Core) -> Arc<Published> {
+        core.published().unwrap()
+    }
+
+    #[test]
+    fn a_new_page_only_after_a_change() {
+        let core = core();
+        fill(&core, "a");
+        let players = online(&[(ALEX, &[])]);
+        core.see(&players, Some(20), false);
+        core.see(&players, Some(20), false);
+        let first = page(&core);
+        core.see(&players, Some(20), false);
+        fill(&core, "a");
+        assert!(Arc::ptr_eq(&first, &page(&core)));
+
+        fill(&core, "b");
+        assert!(!Arc::ptr_eq(&first, &page(&core)));
+        core.see(&players, Some(30), false);
+        assert_eq!(page(&core).page.counts.max, 30);
+        core.forget(ALEX);
+        assert_eq!(page(&core).page.counts.online, 0);
+    }
+
+    #[test]
+    fn who_hides_is_gone_without_new_texts() {
+        let core = core();
+        let both = online(&[(ALEX, &[]), (BEA, &[])]);
+        core.see(&both, Some(20), false);
+        assert!(core.published().is_none());
+        core.see(&both, Some(20), false);
+        fill(&core, "a");
+        assert_eq!(page(&core).visible.len(), 2);
+
+        let hidden = online(&[(ALEX, &[]), (BEA, &[ALEX])]);
+        core.see(&hidden, Some(20), false);
+        assert_eq!(page(&core).visible, [BEA].into());
+        assert_eq!(page(&core).page.counts.online, 1);
+    }
+
+    #[test]
+    fn texts_of_an_old_config_are_dropped() {
+        let core = core();
+        let old = core.loaded();
+        *core.loaded.write().unwrap() = Arc::new(Loaded::default());
+        core.filled(old, Texts::default());
+        assert!(core.published().is_none());
     }
 }

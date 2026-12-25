@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.1
+
+- The first start says in the console that an empty server now stays awake, and which setting
+  (`keep-awake`) lets it sleep.
+- A slow placeholder of another plugin no longer delays the hiding of a vanished player.
+- The server list entry is only prepared again when something on it has changed.
+
 ## 0.1.0
 
 First release. A port of [MiniMOTD](https://github.com/jpenilla/MiniMOTD) to Soulshale.

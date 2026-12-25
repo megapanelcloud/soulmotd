@@ -11,6 +11,11 @@ use crate::logic::settings::Settings;
 
 const MAX_ICONS: usize = 100;
 
+/// Whether there is a `config.toml`; there is none before the first start.
+pub fn has_settings(dir: &Path) -> bool {
+    dir.join("config.toml").exists()
+}
+
 /// The settings of `config.toml`, the shipped ones while there is no file.
 pub fn settings(dir: &Path) -> Result<Settings, String> {
     match fs::read_to_string(dir.join("config.toml")) {

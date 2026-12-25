@@ -19,15 +19,18 @@ use soulshale_plugin::{
 
 use crate::core::Core;
 
-/// Ticks between two looks at who is there.
+/// Ticks between two looks at who is there, and between two rounds of placeholders.
 const UPDATE_PERIOD: u64 = 10;
 
 struct SoulMotd {
     core: Arc<Core>,
+    /// There was no `config.toml` yet.
+    first_start: bool,
 }
 
 impl ConcurrentPlugin for SoulMotd {
     fn load(load: &mut Load<Self, Concurrent>) -> Result<Self> {
+        let first_start = !storage::has_settings(&data_dir()?);
         // Writes the default file on the first start; it is read and checked by `config`.
         let written = load.config(config::DEFAULT);
         let (core, problems) = Core::open(data_dir()?);
@@ -43,16 +46,24 @@ impl ConcurrentPlugin for SoulMotd {
         commands::register(load)?;
         events::register(load)?;
         placeholders::register(&core)?;
-        Ok(SoulMotd { core })
+        Ok(SoulMotd { core, first_start })
     }
 
     fn enable(&self, _: &Ctx<'_>) -> Result<()> {
         self.core.stay_awake();
         let core = Arc::clone(&self.core);
-        scheduler::run_async(move || core.update())?;
+        scheduler::run_async(move || {
+            core.watch();
+            core.fill();
+        })?;
+        let core = Arc::clone(&self.core);
+        scheduler::every(Owner::Global, UPDATE_PERIOD, UPDATE_PERIOD, move |_| {
+            core.watch();
+            Ok(())
+        })?;
         let core = Arc::clone(&self.core);
         scheduler::every(Owner::Background, UPDATE_PERIOD, UPDATE_PERIOD, move |_| {
-            core.update();
+            core.fill();
             Ok(())
         })?;
         let loaded = self.core.loaded();
@@ -61,6 +72,13 @@ impl ConcurrentPlugin for SoulMotd {
             loaded.settings.motds.len(),
             loaded.icons.len()
         );
+        if self.first_start && loaded.settings.keep_awake {
+            info!(
+                "An empty server now stays awake, so that this entry stays in the server list. \
+                 To let it sleep, set keep-awake = false in plugins/soulmotd/config.toml and run \
+                 /soulmotd reload"
+            );
+        }
         Ok(())
     }
 

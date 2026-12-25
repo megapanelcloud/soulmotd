@@ -36,6 +36,12 @@ plugin, ported from [MiniMOTD](https://github.com/jpenilla/MiniMOTD) by Jason Pe
 2. Put `soulmotd-<version>.soul` into `plugins/` and start the server.
 3. Edit `plugins/soulmotd/config.toml` and run `/soulmotd reload`.
 
+> [!IMPORTANT]
+> **SoulMOTD keeps an empty server awake**, so that your entry stays in the server list. An
+> awake server keeps its memory and a little CPU. To let it fall asleep, set
+> `keep-awake = false` in `plugins/soulmotd/config.toml` and run `/soulmotd reload`; a sleeping
+> server shows its own entry.
+
 For icons, copy 64x64 PNG files into `plugins/soulmotd/icons/`, then reload. Without any, the
 server's `server-icon.png` stays. Two to start with:
 <img src="docs/images/icon-sunset.png" alt="sunset" width="32"> [sunset](docs/images/icon-sunset.png)
