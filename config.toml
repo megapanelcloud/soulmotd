@@ -1,0 +1,58 @@
+# SoulMOTD: what your server shows in the server list.
+# Change something, then run /soulmotd reload. The details: docs/CONFIGURATION.md
+config-version = 1
+
+# With more than one [[motd]] below: "random" picks one for every ping,
+# "rotate" shows the next one every `rotate-seconds`.
+order = "random"
+rotate-seconds = 30
+
+# false leaves the text of the server list to the server (motd in server.properties).
+motd-enabled = true
+# false leaves the icon to the server (server-icon.png).
+icon-enabled = true
+# true keeps an empty server from falling asleep (performance.sleep), so that the server list
+# stays yours. The server still pauses. false lets it sleep and show its own text meanwhile.
+keep-awake = true
+
+[players]
+# The number of players shown: "real", "3" (three more), "=42" (always 42),
+# "7+" (at least 7), "3:6" (3 to 6 more) or "25%" (a quarter more).
+# Hidden (vanished) players are never counted.
+online = "real"
+# The limit shown: "server", a number such as 100, or "+5" (five more than are online).
+max = "server"
+# false keeps the number of players at or below the limit.
+allow-over-max = false
+# true shows ??? instead of the numbers.
+hide-count = false
+
+[hover]
+# What hovering over the number of players shows: "players", "lines" or "off".
+mode = "players"
+# Shown with mode = "lines". 16 colours only; up to 12 lines.
+lines = [
+  "<gradient:#ffb347:#ff5f6d><bold>Welcome!</bold></gradient>",
+  "<gray>Players online: <white><online_players>",
+]
+
+[vanish]
+# true: somebody who hides all other players (a "hide players" item in a lobby) does not
+# take them out of the server list.
+ignore-player-hiders = false
+
+# One [[motd]] per message, two lines each, written in MiniMessage: <gold>, <#ff8800>, <bold>,
+# <gradient:#ff8800:#ff0080>text</gradient>, <rainbow>text</rainbow>.
+# <online_players> and <max_players> are the numbers shown. %...% placeholders of other plugins
+# work with soulshale-placeholders.
+# icon: a file of the icons folder without ".png" (64x64 pixels), "random" for any of them,
+# or "server" for the server's own icon.
+[[motd]]
+line1 = "                 <gradient:#ffb347:#ff5f6d><bold>YOUR SERVER</bold></gradient> <dark_gray>»</dark_gray> <gray>Soulshale"
+line2 = "                <white>Build, explore <dark_gray>&</dark_gray> <white>make friends"
+icon = "random"
+
+[[motd]]
+line1 = "                 <gradient:#43cea2:#3a8dde><bold>YOUR SERVER</bold></gradient> <dark_gray>»</dark_gray> <gray>Soulshale"
+line2 = "             <gray>Players online: <white><online_players></white> <dark_gray>·</dark_gray> <gray>come and join"
+icon = "random"

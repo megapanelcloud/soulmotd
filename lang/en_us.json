@@ -1,0 +1,12 @@
+{
+  "soulmotd.help.title": "SoulMOTD %s",
+  "soulmotd.help.preview": "» %s  see your messages in the chat",
+  "soulmotd.help.reload": "» %s  read config.toml and the icons again",
+  "soulmotd.help.click": "Click to run",
+  "soulmotd.preview.numbers": "The server list shows %s of %s players.",
+  "soulmotd.preview.title": "Message %s of %s · icon: %s",
+  "soulmotd.preview.server": "The server's own text",
+  "soulmotd.reload.done": "Reloaded. Messages: %s, icons: %s",
+  "soulmotd.reload.failed": "Not reloaded: config.toml is wrong.",
+  "soulmotd.reload.kept": "The settings from before stay. Fix the file and run /soulmotd reload again."
+}

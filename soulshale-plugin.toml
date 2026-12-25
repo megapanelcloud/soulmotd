@@ -1,0 +1,6 @@
+#:schema https://soulshale.org/schemas/soulshale-plugin-1.json
+format = 1
+name = "SoulMOTD"
+description = "A better server list entry: colourful MOTDs with gradients, your own icons, custom player counts and hover text."
+image = "docs/images/icon.png"
+category = "administration"
